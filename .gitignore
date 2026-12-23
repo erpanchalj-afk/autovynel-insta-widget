@@ -1,0 +1,8 @@
+# private: token, sign-in and saved numbers
+data/
+local.json
+
+# made by the build
+node/
+*.exe
+*.zip
