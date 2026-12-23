@@ -1,0 +1,29 @@
+AUTOVYNEL INSTA WIDGET - your live followers, new followers per day and last 5 reels
+
+START
+1. Extract the whole folder (do not open it inside the zip).
+2. Open "Autovynel Insta Widget.exe". Windows may show a warning because the program is not signed: More info > Run anyway, if you took it from the project's own GitHub page.
+3. Paste your Instagram token and press Save. It is encrypted on your PC and goes only to Instagram.
+
+HOW TO GET A TOKEN (free, needs an Instagram Business or Creator account)
+1. Open developers.facebook.com, log in and create an app of the type Business.
+2. In the app's dashboard open Instagram > API setup with Instagram business login.
+3. Press "Generate token" next to your account, log in to Instagram and allow everything it asks for. If your account is not in the list, add it there first.
+4. Copy the whole token (it starts with IG) and paste it into the widget.
+The names in Meta's dashboard change now and then.
+The widget renews this token by itself. If you do not open the widget for 60 days, make a new one.
+A Facebook token (starts with EA) also works and shows reposts too, but it is not renewed by itself.
+
+USE
+Card buttons: bell = notifications, pin = always on top, key = change account, sliders = settings, row = slim bar, x = hide.
+Slim bar: drag it to the bottom of the screen and it sits in the taskbar. Drag its ends to change the width. Right click = settings (glass, height, place).
+The icon near the clock (behind the small arrow "Show hidden icons"): click = show the widget, right click = Exit.
+Drag the card to move it, drag its corner to resize it.
+
+GOOD TO KNOW
+- Never give your token to anyone, and do not send this folder on after you have used it: the folder "data" holds your token and your Instagram sign-in. Send the link to the GitHub page instead.
+- The list shows only the number of likes and new followers. For names and pictures press the bell, then "Show names and pictures", and sign in once on Instagram's own page. The widget does not read that page or your password. You can look and scroll there, but not click.
+- If that page does not open, install Microsoft's free "WebView2 Runtime" (Windows 11 already has it). Everything else works without it.
+- Reposts show "-" with an IG token. Daily bars for the last 1-2 days come in late from Instagram; the number under your followers is the widget's own count for today.
+- To remove the widget: right click its icon near the clock, choose Exit, then delete the folder.
+Not made by or connected to Instagram or Meta.

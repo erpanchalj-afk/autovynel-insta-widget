@@ -1,0 +1,10 @@
+# Autovynel Insta Widget
+
+> Free, open-source, read-only Windows 10/11 desktop widget that shows the owner's own live Instagram numbers: followers, new followers per day, views, likes, comments, reposts and saves of the last 5 reels, and notifications. Frosted glass card, or a slim bar in the title bar or the taskbar. C#/WPF plus one Node.js script, no server. Needs an Instagram Business or Creator account and the owner's own API token.
+
+- [README](README.md): what it does, pictures, how to start
+- [How it works](docs/HOW-IT-WORKS.md): data flow, refresh times, files
+- [Get a token](docs/GET-A-TOKEN.md): steps and permissions
+- [AGENTS](AGENTS.md): code map, build, rules for changes
+- [Privacy](PRIVACY.md): where data goes
+- [Notice](NOTICE.md): name, logo, parts of others
