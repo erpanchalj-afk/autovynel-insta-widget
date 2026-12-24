@@ -16,7 +16,7 @@ A Facebook token (starts with EA) also works and shows reposts too, but it is no
 
 USE
 Card buttons: bell = notifications, pin = always on top, key = change account, sliders = settings, row = slim bar, x = hide.
-Slim bar: drag it to the bottom of the screen and it sits in the taskbar. Drag its ends to change the width. Right click = settings (glass, height, place).
+Slim bar: it finds free space in the title bar by itself. Pin on = it stays, pin off = it hides after 3 seconds and comes back when the mouse goes there. Drag it to the bottom of the screen and it sits in the taskbar. Drag its ends to change the width. Right click = settings (auto position, glass, height, place).
 The icon near the clock (behind the small arrow "Show hidden icons"): click = show the widget, right click = Exit.
 Drag the card to move it, drag its corner to resize it.
 

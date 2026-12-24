@@ -14,7 +14,7 @@
 | `web/` | Microsoft's two WebView2 files |
 | `data/` | Made at run time, private, never commit or read out |
 
-Classes in `src/Widget.cs`: `App` (start, refresh, settings, tray icon), `Card` (big card), `Bar` (slim bar), `Shelf` (free space in the taskbar), `Glass` and `Win` (blur and other Windows calls), `Eye` and `Ui.Tone` (light or dark letters), `Options` (settings panel), `NotesView` (notification list), `Names` (Instagram's page in WebView2), `LoginWindow` (token).
+Classes in `src/Widget.cs`: `App` (start, refresh, settings, tray icon), `Card` (big card), `Bar` (slim bar), `Shelf` (free space in the taskbar), `Head` (free space in the title bar of the program in front), `Glass` and `Win` (blur and other Windows calls), `Eye` and `Ui.Tone` (light or dark letters), `Options` (settings panel), `NotesView` (notification list), `Names` (Instagram's page in WebView2), `LoginWindow` (token).
 
 More: [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md).
 
@@ -34,9 +34,9 @@ Reader output: `error` (empty, or `token`, `permission`, `account`, `choose`, `l
 
 1. Read only. GET requests only (renewing the owner's own `IG` token is one too); nothing is posted, liked, followed, answered or sent.
 2. The token never goes on a command line, into a log, an error, an issue or a commit. It is kept only in `data/login.bin`, encrypted.
-3. No data is collected from the signed-in Instagram page, and it is never loaded on a timer.
+3. No data is collected from the signed-in Instagram page, and it is never loaded on a timer: only at start, on a press, for repair, or for a real new event while the panel is open (limits in `Names.Auto`).
 4. Keep the slow-down when API use rises (end of `src/reader.mjs`).
 5. No analytics, no other servers, no autostart.
-6. The bar never takes space from other windows and never has a taskbar button.
+6. The bar never moves other windows, never covers their buttons while Auto position is on, and never has a taskbar button.
 7. The name is `App.Name`, a constant. Do not turn it into a setting. See [NOTICE.md](NOTICE.md) before publishing a changed version.
 8. Texts are short and in plain English.

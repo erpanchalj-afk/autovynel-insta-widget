@@ -26,6 +26,12 @@
 |---|---|
 | <img src="docs/images/bar-widths.png" alt="The slim bar at five widths, showing more details as it gets wider"> | <img src="docs/images/taskbar.png" alt="The slim bar sitting inside the Windows taskbar"> |
 
+<img src="docs/images/title-bar.png" alt="Drawing of a program window: the slim bar sits in the free space between the file name and the search box">
+
+- At the top it finds free space in the title bar of the program in front, so it does not cover search boxes, tabs or buttons. Change programs and it moves along
+- Drop it on the side you like: it stays on that side and gets narrower if it must. If there is no room at all, it hides until there is
+- **Pin on:** the bar stays. **Pin off:** it slides away after 3 seconds, like a dock. Move the mouse to the screen edge where it was and it comes back
+- Want it to stay exactly where you put it? Right click on the bar and switch **Auto position** off
 - Drag the bar to the bottom of the screen and it snaps into the taskbar. Drag it up and it goes back to the top
 - Drag its ends to make it wider: more details appear. It stops when everything is visible
 - In the taskbar it takes only free space. Open more programs and it shrinks; close them and it returns to your place and width
@@ -42,6 +48,8 @@ The real background shines through. Set the glass from 1 to 100 %. The letters t
 <img src="docs/images/notifications.png" alt="The notification list with comments, replies, likes and new followers" width="560">
 
 Instagram's API gives only the *number* of likes and new followers. For names and pictures, sign in once on Instagram's own page inside the panel. The widget does not read that page or your password. This part is optional.
+
+While the panel is open it refreshes by itself when something new arrives.
 
 ## Start in 3 steps
 
@@ -72,9 +80,10 @@ Never share the `data` folder: it holds your encrypted token and, if you signed 
 
 ## Good to know
 
-- Instagram's API can be a few minutes behind the phone app, and gives the daily numbers 1 to 2 days late. Until then the widget shows its own count
+- Instagram's API can be behind the phone app, so the follower count can differ by a few for a while, mostly after someone unfollows. The API also gives the daily numbers 1 to 2 days late. Until then the widget shows its own count
 - Reposts show "–" with an Instagram token (`IG…`); a Facebook token (`EA…`) shows them
-- The optional sign-in page uses your normal Instagram session. The widget loads it when it starts and when you press the bell, never on a timer
+- The optional sign-in page uses your normal Instagram session. The widget loads it when it starts, when you press the bell, and when something new arrives while the panel is open (at most every 20 seconds, and only while you use the PC). Never on a timer. Instagram does not say exactly what it allows here, so leave the sign-in out if you want no risk at all
+- A few programs do not tell Windows what is in their title bar. There the bar stays where you put it
 
 ## Name and licence
 
