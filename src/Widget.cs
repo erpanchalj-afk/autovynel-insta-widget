@@ -27,7 +27,7 @@ using System.Windows.Threading;
 using Path = System.IO.Path;
 using Shape = System.Windows.Shapes.Path;
 
-[assembly: System.Reflection.AssemblyTitle(App.Name)] [assembly: System.Reflection.AssemblyProduct(App.Name)] [assembly: System.Reflection.AssemblyCompany("AutoVynel")] [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 AutoVynel, MIT licence")] [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyTitle(App.Name)] [assembly: System.Reflection.AssemblyProduct(App.Name)] [assembly: System.Reflection.AssemblyCompany("AutoVynel")] [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 AutoVynel, MIT licence")] [assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 public class Day { public string day; public int? v; public bool net; }
 public class Reel { public string id, title, date; public long? views, comments, likes, saves, reposts; }
@@ -41,12 +41,14 @@ public class Data {
   public bool savesErr, dailyErr; public Gain gain;
   public List<Day> daily = new List<Day>(); public List<Reel> reels = new List<Reel>(); public List<Note> notes = new List<Note>();
 }
-public class Settings { public string account; public bool pinned, bar, names; public double scale = 1, read, barRight = 130, barWidth; public int glass = 5; public bool barLow; public double barTall = 1; public int barSit = 1; }     // barLow: the slim row sits in the taskbar; barTall: 0 = its own height, 1 = as high as the taskbar; barSit: 0 top edge, 1 middle, 2 bottom edge.     // glass: how solid the frosted glass is, 1-100 %
+public class Settings { public string account; public bool pinned, bar, names; public double scale = 1, read, barRight = 130, barWidth; public int glass = 5; public bool barLow; public double barTall = 1; public int barSit = 1; public bool barPin = true, barAuto = true; }     // barLow: the slim row sits in the taskbar; barTall: 0 = its own height, 1 = as high as the taskbar; barSit: 0 top edge, 1 middle, 2 bottom edge. barPin: the row stays; off = it hides like a dock. barAuto: it moves to free space by itself; off = always exactly where he put it.     // glass: how solid the frosted glass is, 1-100 %
 
 static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] struct ACCENT { public int state, flags; public uint color; public int anim; }
   [StructLayout(LayoutKind.Sequential)] struct WCA { public int attr; public IntPtr data; public int size; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo([In, Out] uint[] i);
+  public static double Idle() { var i = new uint[] { 8, 0 }; return GetLastInputInfo(i) ? unchecked((uint)Environment.TickCount - i[1]) : 0; }     // milliseconds since the last key or mouse move
   [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref WCA d);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
@@ -249,6 +251,9 @@ class Options : Border {
   readonly App app; readonly StackPanel p = new StackPanel { Width = L }; const double L = 206; readonly List<Action> sync = new List<Action>(); readonly Action<int> glass;
   public Options(App a) {
     app = a; Background = Ui.B("#F8F4F6F4"); CornerRadius = new CornerRadius(12); Padding = new Thickness(14, 9, 14, 11); Cursor = Cursors.Arrow; Child = p; MouseLeftButtonDown += (s, e) => e.Handled = true; MouseRightButtonUp += (s, e) => e.Handled = true;
+    var knob = new Ellipse { Width = 14, Height = 14, Fill = Brushes.White, Margin = new Thickness(3, 0, 3, 0) }; var way = new Border { Width = 36, Height = 20, CornerRadius = new CornerRadius(10), Child = knob }; var row = new DockPanel { Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 9), ToolTip = "Small bar. On: moves to free space by itself. Off: stays exactly where you put it." };
+    DockPanel.SetDock(way, Dock.Right); row.Children.Add(way); row.Children.Add(Ui.T("Auto position", 13, Ui.Ink)); p.Children.Add(row); sync.Add(() => { bool on = app.Set.barAuto; way.Background = on ? Ui.Ink : Ui.Faint; knob.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Left; });
+    row.MouseLeftButtonDown += (s, e) => { e.Handled = true; app.Set.barAuto = !app.Set.barAuto; app.Save(); app.Auto(); Sync(); };
     glass = Slide("Glass opacity", () => 1, () => 100, () => app.Set.glass, v => app.Glass((int)Math.Round(v)), v => Math.Round(v) + "%");
     Slide("Height in taskbar", () => Bar.BH, () => Bar.Tall, () => Bar.High(app.Set), v => { app.Set.barTall = Bar.Tall <= Bar.BH ? 1 : (v - Bar.BH) / (Bar.Tall - Bar.BH); app.Refit(); }, v => v >= Bar.Tall - .5 ? "full" : v <= Bar.BH + .5 ? "smallest" : Math.Round(v) + " px");
     p.Children.Add(Ui.T("Place in taskbar", 13, Ui.Ink)); var g = new UniformGrid { Columns = 3, Margin = new Thickness(-2, 6, -2, 0) }; p.Children.Add(g); int n = 0;
@@ -423,7 +428,65 @@ static class Shelf {
   }
 }
 
-// One slim row that lies in the empty part of a maximised window's title bar: followers, views of one reel and the bell always; made wider it adds likes, comments, reposts, saves, arrows, hide and at last today's new followers, one after the other. Same glass as the card. Dragged to the lower half of the screen it sits in the taskbar instead, dragged up it goes back. Its two ends can be dragged to make it wider or narrower. Takes no space from other windows.
+// The free stretches of the strip at the top of the main screen, whatever program lies there. Windows is asked which spots of a program's title bar are empty; for programs that do not tell everything (Office hides its search box from that question)
+// the places of the buttons and boxes in that strip are read too. Only places, never names or text. null = not known.
+static class Head {
+  delegate bool Each(IntPtr h, IntPtr l); [StructLayout(LayoutKind.Sequential)] struct PT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r); [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr h, PT p, uint f); [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref PT p);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  public class W { public IntPtr h; public int L, T, R, B; public string kind; }
+  delegate void Told(IntPtr hook, uint ev, IntPtr h, int obj, int child, uint thread, uint time); static Told ear;
+  [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr mod, Told t, uint pid, uint thread, uint f);
+  public static void Listen(Action a) { ear = (k, ev, h, o, c, t, z) => a(); SetWinEventHook(3, 3, IntPtr.Zero, ear, 0, 0, 2); SetWinEventHook(0x16, 0x17, IntPtr.Zero, ear, 0, 0, 2); }     // Windows tells at once when another program comes to the front, or one is minimised or brought back
+  static readonly uint own = (uint)Process.GetCurrentProcess().Id;
+  // The programs that lie in the strip, front one first.
+  public static List<W> Over(int wide, int low) {
+    var o = new List<W>(); EnumWindows((h, l) => {
+      if (!IsWindowVisible(h) || IsIconic(h)) return true; uint p; GetWindowThreadProcessId(h, out p); if (p == own) return true; var c = new StringBuilder(80); GetClassName(h, c, 80); var k = c.ToString(); if (k == "Progman" || k == "WorkerW") return false;
+      Win.RECT r; if ((Win.GetWindowLong(h, -20) & (Win.TOOL | Win.THROUGH)) != 0 || !Win.GetWindowRect(h, out r) || r.T >= low || r.B < 100 || r.R - r.L < 200 || r.R <= 40 || r.L >= wide - 40) return true; /* a full-size window on a second screen sticks a few pixels into this one */ int cloak; if (DwmGetWindowAttribute(h, 14, out cloak, 4) == 0 && cloak != 0) return true;
+      o.Add(new W { h = h, L = Math.Max(0, r.L), T = r.T, R = Math.Min(wide, r.R), B = r.B, kind = k }); return !(r.L <= 0 && r.R >= wide);
+    }, IntPtr.Zero); return o;
+  }
+  public static string Key(List<W> l) { return string.Join(" ", l.Select(w => w.h + ":" + w.L + "," + w.T + "," + w.R + "," + w.B)); }
+  const int C = 4;     // one cell = 4 screen pixels
+  public static List<int[]> Gaps(List<W> all, int wide, double k) {
+    try {
+      int n = wide / C; var owner = new int[n]; var busy = new bool[n];
+      for (int i = 0; i < all.Count; i++) {
+        var w = all[i]; var mine = new bool[n]; int cells = 0; for (int c = w.L / C; c < Math.Min(n, w.R / C); c++) if (owner[c] == 0) { owner[c] = i + 1; mine[c] = true; cells++; } if (cells == 0) continue;
+        bool web = w.kind.StartsWith("Chrome_") || w.kind.StartsWith("Mozilla"), told = false; var spots = new bool[n];
+        double stop = Ui.Now() + 400; foreach (int y in new[] { (int)(11 * k), (int)(20 * k) }) { if (y < w.T) continue; int said = 0; var row = new bool[n]; for (int c = w.L / C + 1; c < n; c += 6) { if (!mine[c]) continue; if (Ui.Now() > stop) throw new TimeoutException(); int v = Hit(w.h, c * C, y); if (v == 2) said++; else if (!(v >= 10 && v <= 17) && v != 0 && v != -1) for (int q = Math.Max(0, c - 3); q <= Math.Min(n - 1, c + 3); q++) row[q] = true; } if (said > 3) { told = true; for (int c = 0; c < n; c++) spots[c] |= row[c]; } }     // a row with hardly any empty spot is only the window's edge and says nothing
+        var boxes = web ? new List<int[]>() : Boxes(w, (int)(3 * k), (int)(24 * k)); if (!told && boxes.Count == 0) { if (cells > n / 2) return null; for (int c = 0; c < n; c++) busy[c] |= mine[c]; continue; }     // a program that tells nothing: his own place is kept; a small one is only left alone
+        if (told) for (int c = 0; c < n; c++) if (mine[c] && spots[c]) busy[c] = true;
+        foreach (var b in boxes) for (int c = Math.Max(0, b[0] / C); c <= Math.Min(n - 1, b[1] / C); c++) if (mine[c]) busy[c] = true;
+        if ((Win.GetWindowLong(w.h, -16) & 0x80000) != 0) for (int c = Math.Max(0, (int)(w.R - 138 * k) / C); c < Math.Min(n, w.R / C); c++) if (mine[c]) busy[c] = true;     // smaller, bigger, close: never covered
+      }
+      var o = new List<int[]>(); int s = -1; for (int c = 0; c <= n; c++) { bool free = c < n && !busy[c]; if (free && s < 0) s = c; if (!free && s >= 0) { if ((c - s) * C > 40) o.Add(new[] { s * C, c * C }); s = -1; } } return o;
+    } catch { return null; }
+  }
+  static int Hit(IntPtr h, int x, int y) {
+    for (int i = 0; i < 12; i++) { var p = new PT { X = x, Y = y }; ScreenToClient(h, ref p); var c = ChildWindowFromPointEx(h, p, 5); if (c == IntPtr.Zero || c == h) break; h = c; }
+    IntPtr r; if (SendMessageTimeout(h, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xffff)), 2, 80, out r) == IntPtr.Zero) throw new TimeoutException(); return (int)(long)r;     // a program that is busy is not asked further
+  }
+  // Read again only when the program or its place changed, else every 2 seconds: this question costs the program a little time.
+  static readonly Dictionary<string, Tuple<double, List<int[]>>> kept = new Dictionary<string, Tuple<double, List<int[]>>>();
+  static List<int[]> Boxes(W w, int top, int low) {
+    var key = Key(new List<W> { w }); Tuple<double, List<int[]>> t; if (kept.TryGetValue(key, out t) && Ui.Now() - t.Item1 < 2000) return t.Item2; var o = new List<int[]>(); int left = 400;
+    var ask = new System.Windows.Automation.CacheRequest { TreeFilter = System.Windows.Automation.Automation.ControlViewCondition }; ask.Add(System.Windows.Automation.AutomationElement.BoundingRectangleProperty); ask.Add(System.Windows.Automation.AutomationElement.ControlTypeProperty);
+    var root = System.Windows.Automation.AutomationElement.FromHandle(w.h); double until = Ui.Now() + 1500; using (ask.Activate()) Walk(root, 0, top, low, (w.R - w.L) * .6, o, ref left, until); if (kept.Count > 20) kept.Clear(); kept[key] = Tuple.Create(Ui.Now(), o); return o;
+  }
+  static readonly HashSet<string> holders = new HashSet<string> { "Pane", "ToolBar", "TitleBar", "MenuBar", "Tab", "List", "Group", "Window", "Custom", "Document", "Tree", "DataGrid", "Table" };
+  static void Walk(System.Windows.Automation.AutomationElement e, int deep, int top, int low, double wide, List<int[]> o, ref int left, double until) {
+    if (deep > 14) return; foreach (System.Windows.Automation.AutomationElement x in e.FindAll(System.Windows.Automation.TreeScope.Children, System.Windows.Automation.Condition.TrueCondition)) {
+      if (--left < 0 || Ui.Now() > until) return; var r = x.Cached.BoundingRectangle; if (r.IsEmpty || r.Width < 2 || r.Height < 2 || r.Bottom <= top || r.Top >= low) continue;
+      if (holders.Contains(x.Cached.ControlType.ProgrammaticName.Substring(12)) || r.Width > wide) Walk(x, deep + 1, top, low, wide, o, ref left, until); else o.Add(new[] { (int)r.Left, (int)Math.Ceiling(r.Right) });
+    }
+  }
+}
+
+// One slim row that lies in the empty part of a maximised window's title bar: followers, views of one reel and the bell always; made wider it adds likes, comments, reposts, saves, arrows, hide and at last today's new followers, one after the other. Same glass as the card. Dragged to the lower half of the screen it sits in the taskbar instead, dragged up it goes back. Its two ends can be dragged to make it wider or narrower. In a title bar it slides by itself to a free spot and gets narrower if it must, so it never covers a search box or a button. Pin off: it hides at the screen edge like a dock. Takes no space from other windows.
 class Bar : Window {
   readonly App app; readonly StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center }, reel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Background = Brushes.Transparent, Cursor = Cursors.Hand };
   readonly Popup pop = new Popup { AllowsTransparency = true, StaysOpen = true, Placement = PlacementMode.Bottom, VerticalOffset = 7 }; readonly NotesView notes = new NotesView { Width = 470, MaxHeight = 460 };
@@ -435,7 +498,7 @@ class Bar : Window {
   public static double High(Settings s) { return BH + Math.Max(0, Math.Min(1, s.barTall)) * (Tall - BH); }
   public Bar(App a) {
     app = a; Title = App.Name; Icon = a.Picture; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; ShowInTaskbar = false; ShowActivated = false; Topmost = true; Background = Brushes.Transparent; Height = BH; Width = 260; Top = 1; Left = 0; UseLayoutRounding = true;
-    g = new Grid { Background = Ui.Film, Cursor = Cursors.SizeAll }; foreach (int star in new[] { 0, 1, 1, 0, 0, 0, 0 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = star == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+    g = new Grid { Background = Ui.Film, Cursor = Cursors.SizeAll }; foreach (int star in new[] { 0, 1, 1, 0, 0, 0, 0, 0 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = star == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
     Action<UIElement, int> put = (e, col) => { Grid.SetColumn(e, col); g.Children.Add(e); };
     lamp = new Border { Padding = new Thickness(13, 0, 3, 0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = dot }; lamp.MouseLeftButtonDown += (s, e) => { e.Handled = true; app.Refresh(true); }; put(lamp, 0);
     put(Ui.Glow(left), 1); put(Ui.Glow(reel), 2); reel.MouseLeftButtonDown += (s, e) => { e.Handled = true; if (app.D.reels.Count > 0) { app.Index = (app.Index + 1) % app.D.reels.Count; Fill(); } };
@@ -443,8 +506,8 @@ class Bar : Window {
     List = () => { notes.Signed = app.Set.names; notes.Open(app.D, app.ReadTo); app.MarkRead(); pop.IsOpen = true; outside.Watch(true); };
     if (Names.Ready) notes.More = () => { pop.IsOpen = false; app.OpenNames(bell, true); };
     badge = new Border { Background = Ui.Red, CornerRadius = new CornerRadius(6.5), MinWidth = 13, Height = 13, Padding = new Thickness(3, 0, 3, 1), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, -2, 0), Child = badgeText, IsHitTestVisible = false }; badgeText.HorizontalAlignment = HorizontalAlignment.Center; bell.Children.Add(badge);
-    put(bell, 3); var card = Ui.GBtn("card", 19, "Back to card", () => app.Mode(false)); card.Margin = new Thickness(5, 0, 0, 0); put(card, 4); var x = Ui.GBtn("close", 19, "Hide (the icon near the clock brings it back)", () => app.Away()); x.Margin = new Thickness(5, 0, 0, 0); hide = x; put(x, 5); put(new Border { Width = 12 }, 6);
-    foreach (bool l in new[] { true, false }) { var mark = new Border { Width = 2, Height = 11, CornerRadius = new CornerRadius(1), Background = Ui.GFaint, IsHitTestVisible = false, Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = l ? HorizontalAlignment.Left : HorizontalAlignment.Right }; Grid.SetColumnSpan(mark, 7); g.Children.Add(mark); var e = End(l); Grid.SetColumnSpan(e, 7); g.Children.Add(e); }
+    put(bell, 3); pin = Ui.GBtn("pin", 19, "", () => { app.Set.barPin = !app.Set.barPin; app.Save(); Pin(); }); pin.Margin = new Thickness(5, 0, 0, 0); put(pin, 4); Pin(); var card = Ui.GBtn("card", 19, "Back to card", () => app.Mode(false)); card.Margin = new Thickness(5, 0, 0, 0); put(card, 5); var x = Ui.GBtn("close", 19, "Hide (the icon near the clock brings it back)", () => app.Away()); x.Margin = new Thickness(5, 0, 0, 0); hide = x; put(x, 6); put(new Border { Width = 12 }, 7);
+    foreach (bool l in new[] { true, false }) { var mark = new Border { Width = 2, Height = 11, CornerRadius = new CornerRadius(1), Background = Ui.GFaint, IsHitTestVisible = false, Margin = new Thickness(4, 0, 4, 0), HorizontalAlignment = l ? HorizontalAlignment.Left : HorizontalAlignment.Right }; Grid.SetColumnSpan(mark, 8); g.Children.Add(mark); var e = End(l); Grid.SetColumnSpan(e, 8); g.Children.Add(e); }
     g.LayoutTransform = size; all0.Children.Add(g); pop.Child = notes; pop.PlacementTarget = all0; pop.Closed += (s, e) => outside.Watch(false); all0.Children.Add(pop);
     opts = new Options(a); optPop.Child = opts; optPop.PlacementTarget = all0; all0.Children.Add(optPop); optsOut = new Outside(opts, all0, () => optPop.IsOpen = false); optPop.Closed += (s, e) => { optsOut.Watch(false); app.Save(); };
     MouseRightButtonUp += (s, e) => { e.Handled = true; bool on = !optPop.IsOpen; app.CloseNames(); pop.IsOpen = false; if (on) opts.Sync(); optPop.IsOpen = on; optsOut.Watch(on); };
@@ -454,8 +517,37 @@ class Bar : Window {
     g.LostMouseCapture += (s, e) => { if (drag) { drag = false; if (moved) Settle(); app.Save(); } }; g.MouseLeftButtonUp += (s, e) => g.ReleaseMouseCapture();
     Content = all0; Closing += (s, e) => { if (!app.Quitting) { e.Cancel = true; app.Away(); } }; SizeChanged += (s, e) => { pop.HorizontalOffset = ActualWidth - 470; optPop.HorizontalOffset = ActualWidth - 234; };
     SourceInitialized += (s, e) => { Win.ExStyle(this, Win.NOACTIVATE | Win.TOOL); Win.Round(this); Win.Frost(this); };
-    keep.Tick += (s, e) => { if (IsVisible && app.Set.barLow && Win.UnderTaskbar(Win.H(this))) Win.SetWindowPos(Win.H(this), new IntPtr(-1), 0, 0, 0, 0, 0x13); };
+    Head.Listen(() => Scan()); edge.Tick += (s, e) => Edge(); slide.Tick += (s, e) => Slid();
+    keep.Tick += (s, e) => { if (IsVisible && !slide.IsEnabled && app.Set.barLow && Win.UnderTaskbar(Win.H(this))) Win.SetWindowPos(Win.H(this), new IntPtr(-1), 0, 0, 0, 0, 0x13); };
   }
+  readonly Border pin; void Pin() { bool on = app.Set.barPin; last = Ui.Now(); pin.Background = on ? Ui.GInk : Ui.GPlate; ((Shape)pin.Child).Stroke = on ? Ui.GBack : Ui.GInk; pin.ToolTip = on ? "Pinned: stays here" : "Not pinned: hides after a moment, comes back when the mouse goes there"; }
+  // Pin off, or no room in this program's title bar: the row slides out at the screen edge. The mouse at the edge where it was, or resting on its place, brings it back.
+  bool tucked, tight, full; double last, rest, looked; string strip = ""; Win.RECT box; readonly DispatcherTimer edge = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) }, slide = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(12) }; double from; bool into;
+  public bool Tucked { get { return tucked; } }
+  int Wide { get { return (int)Math.Round(SystemParameters.PrimaryScreenWidth * Dpi); } } int Tief { get { return (int)Math.Round(SystemParameters.PrimaryScreenHeight * Dpi); } }
+  static System.Drawing.Point Mouse2() { return System.Windows.Forms.Cursor.Position; }
+  void Edge() {
+    if (!app.Set.bar || full) return; Scan();
+    double now = Ui.Now(); var p = Mouse2(); bool low = app.Set.barLow, inX = p.X >= box.L && p.X < box.R, over = inX && (low ? p.Y >= box.T : p.Y >= 0 && p.Y <= box.B), held = (Win.GetAsyncKeyState(1) & 0x8000) != 0;
+    if (!tucked) { if (over || (app.Set.barPin && !tight) || pop.IsOpen || optPop.IsOpen || drag || pull || app.NamesOpen) last = now; else if (now - last > (app.Set.barPin ? 600 : 3000)) Tuck(); return; }
+    if (app.Set.barPin && !tight) { Reveal(); return; } if (!over || held) { rest = 0; return; } if (rest == 0) rest = now; if (now - rest >= ((low ? p.Y >= Tief - 2 : p.Y <= 1) ? 100 : 500)) Reveal();
+  }
+  // Another program lies in the strip: the free space it had last time is used at once, then it is looked at again.
+  readonly Dictionary<string, List<int[]>> known = new Dictionary<string, List<int[]>>();
+  void Scan() {
+    if (!app.Set.bar || app.Set.barLow || !app.Set.barAuto || full || drag || pull || !(IsVisible || tucked)) return; var l = Head.Over(Wide, (int)(24 * Dpi)); var key = Head.Key(l); if (key == strip) return;
+    List<int[]> g; if (known.TryGetValue(key, out g)) { strip = key; gaps = g; Place(); } Watch();
+  }
+  public void Auto() { gaps = null; strip = ""; tight = false; last = Ui.Now(); if (!(IsVisible || tucked)) return; Place(); Watch(); }
+  void Tuck() { if (tucked) return; tucked = true; rest = 0; Glide(false); }
+  public void Reveal() { last = Ui.Now(); if (!tucked) return; tucked = false; if (full) return; slide.Stop(); Place(); Glide(true); }
+  // A second screen right behind the edge would show the row sliding: there it only disappears.
+  void Glide(bool on) {
+    into = on; from = Ui.Now(); bool low = app.Set.barLow; var c = new System.Drawing.Point((box.L + box.R) / 2, low ? Tief + 5 : -5); if (System.Windows.Forms.Screen.AllScreens.Any(z => z.Bounds.Contains(c))) from = 0;
+    if (on) { Shove(from == 0 ? 0 : 1); Visibility = Visibility.Visible; Win.SetWindowPos(Win.H(this), new IntPtr(-1), 0, 0, 0, 0, 0x13); } slide.Start(); Slid();
+  }
+  void Slid() { double t = Math.Min(1, (Ui.Now() - from) / 170), e = 1 - (1 - t) * (1 - t); if (from != 0) Shove(into ? 1 - e : e); if (t < 1) return; slide.Stop(); if (into) Place(); else Visibility = Visibility.Hidden; }
+  void Shove(double part) { int h = box.B - box.T, y = app.Set.barLow ? box.T + (int)((Tief - box.T + 2) * part) : box.T - (int)((box.B + 2) * part); Win.SetWindowPos(Win.H(this), IntPtr.Zero, box.L, y, box.R - box.L, h, 0x0214); }
   readonly DispatcherTimer keep = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };      // only runs while the row sits in the taskbar
   double Here() { return SystemParameters.PrimaryScreenWidth - Left - ActualWidth; }      // where the right end is now
   double Dpi { get { var s = PresentationSource.FromVisual(this); return s == null ? 1 : s.CompositionTarget.TransformToDevice.M11; } }
@@ -468,18 +560,19 @@ class Bar : Window {
     t.DragDelta += (s, e) => Stretch(l, MouseX() - x0);
     t.DragCompleted += (s, e) => { pull = false; Place(); app.Save(); }; return t;
   }
-  void Shift(double dx, double y) { app.Set.barRight = r0 - dx; app.Set.barLow = y > SystemParameters.PrimaryScreenHeight / 2; Place(); if (gaps == null) Watch(); }
+  void Shift(double dx, double y) { app.Set.barRight = r0 - dx; bool b = y > SystemParameters.PrimaryScreenHeight / 2; if (b != app.Set.barLow) { gaps = null; strip = ""; tight = false; } app.Set.barLow = b; Place(); if (gaps == null) Watch(); }
   void Stretch(bool l, double d) { double right = SystemParameters.PrimaryScreenWidth - r0, w = Math.Max(floor, Math.Min(most, Math.Min(l ? right : w0 + r0, l ? w0 - d : w0 + d))); app.Set.barWidth = w; if (!l) app.Set.barRight = r0 - (w - w0); Place(); }
   double Least() { g.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); double w = Math.Ceiling(g.DesiredSize.Width) + 2; g.InvalidateMeasure(); return w; }      // everything still fits
   void Step(int d) { app.Index = Math.Max(0, Math.Min(app.D.reels.Count - 1, app.Index + d)); Fill(); }
   // In the taskbar the row may be as high as the taskbar; what is on it grows with it, only less.
   public void Place() {
     bool low = app.Set.barLow; double k = Dpi, high = SystemParameters.PrimaryScreenHeight, y = 1, h = low ? High(app.Set) : BH; size.ScaleX = size.ScaleY = 1 + (h / BH - 1) * .42;
-    double all = SystemParameters.PrimaryScreenWidth, w = Math.Min(all, Wish()); app.Set.barRight = Math.Max(0, Math.Min(all - w, app.Set.barRight)); double x = all - app.Set.barRight - w; if (low && !drag && !pull) Fit(k, ref x, ref w); Room(w);
+    double all = SystemParameters.PrimaryScreenWidth, w = Math.Min(all, Wish()); app.Set.barRight = Math.Max(0, Math.Min(all - w, app.Set.barRight)); double x = all - app.Set.barRight - w; if (!app.Set.barAuto) tight = false; else if (!drag && !pull) { if (low) { tight = false; Fit(k, ref x, ref w); } else Slot(k, ref x, ref w); } Room(w);
     pop.Placement = optPop.Placement = low ? PlacementMode.Top : PlacementMode.Bottom; pop.VerticalOffset = optPop.VerticalOffset = low ? -7 : 7; keep.IsEnabled = low && IsVisible; int px = (int)Math.Round(h * k), py = (int)Math.Round(k);
     if (low) { Win.RECT t; if (Win.Taskbar(out t) && t.T / k < high - BH && t.T / k > high / 2) { px = Math.Min(px, t.B - t.T); py = app.Set.barSit == 0 ? t.T : app.Set.barSit == 2 ? t.B - px : (t.T + t.B - px) / 2; } else py = (int)Math.Round(high * k) - px; }     // a taskbar that hides itself: at the bottom edge of the screen
+    int a = (int)Math.Round(x * k), b = (int)Math.Round((x + w) * k); box = new Win.RECT { L = a, T = py, R = b, B = py + px }; if (slide.IsEnabled) return;
     y = py / k; if (Win.H(this) == IntPtr.Zero || !IsVisible) { Width = w; Height = h; Left = x; Top = y; return; }
-    int a = (int)Math.Round(x * k), b = (int)Math.Round((x + w) * k); Win.SetWindowPos(Win.H(this), IntPtr.Zero, a, py, b - a, px, 0x0214);     // place and size in one step, so the other end does not shake
+    Win.SetWindowPos(Win.H(this), IntPtr.Zero, a, py, b - a, px, 0x0214);     // place and size in one step, so the other end does not shake
   }
   // In the taskbar the row takes only free space: more programs = narrower, fewer = back to the place and width he set (those stay saved as they are).
   List<int[]> gaps; bool pull, asking;
@@ -490,18 +583,25 @@ class Bar : Window {
     var f = Gap(k, x, w); if (f == null) { if (gaps != null && gaps.Count > 0) { x += w - floor; w = floor; } return; } double l = Math.Max(x, f[0]), r = Math.Min(x + w, f[1]);
     if (r - l < floor) { if (x + w / 2 > (f[0] + f[1]) / 2) { r = Math.Max(r, f[0] + floor); r = Math.Min(r, f[1]); l = r - floor; } else { l = Math.Min(l, f[1] - floor); l = Math.Max(l, f[0]); r = l + floor; } } x = l; w = r - l;
   }
+  // In a title bar: the free spot he put it on, or the nearest one; the row gets narrower to fit there. No spot at all: it hides instead of covering something.
+  void Slot(double k, ref double x, ref double w) {
+    tight = false; if (gaps == null) return; double top = double.NegativeInfinity, nx = 0, nw = 0; foreach (var q in gaps) { double a = q[0] / k + (q[0] > 0 ? 5 : 0), b = q[1] / k - 5; if (b - a < floor) continue; double v = Math.Min(w, b - a), at = Math.Max(a, Math.Min(b - v, x + w - v)), mid = x + w / 2, score = -Math.Max(0, Math.Max(a - mid, mid - b)); if (score > top) { top = score; nx = at; nw = v; } }
+    if (nw > 0) { x = nx; w = nw; } else { tight = true; x += w - floor; w = floor; }
+  }
   // Let go over the icons: it slides to the free space beside them, as wide as before if there is room, and that is his new place.
   void Settle() {
-    if (!app.Set.barLow) return; double all = SystemParameters.PrimaryScreenWidth, w = Wish(), x = all - app.Set.barRight - w; var f = Gap(Dpi, x, w); if (f != null) { x = f[1] - f[0] < w ? f[1] - w : Math.Max(f[0], Math.Min(f[1] - w, x)); app.Set.barRight = Math.Max(0, all - x - w); } Place();
+    if (!app.Set.barAuto) return; if (!app.Set.barLow) { Place(); Watch(); return; } double all = SystemParameters.PrimaryScreenWidth, w = Wish(), x = all - app.Set.barRight - w; var f = Gap(Dpi, x, w); if (f != null) { x = f[1] - f[0] < w ? f[1] - w : Math.Max(f[0], Math.Min(f[1] - w, x)); app.Set.barRight = Math.Max(0, all - x - w); } Place();
   }
   void Watch() {
-    if (asking || !app.Set.barLow || !IsVisible) return; asking = true;
-    Task.Factory.StartNew(() => Shelf.Gaps()).ContinueWith(r => Dispatcher.BeginInvoke(new Action(() => { asking = false; var n = r.Result; if (n == null || (gaps != null && n.Count == gaps.Count && n.Zip(gaps, (a, b) => a[0] == b[0] && a[1] == b[1]).All(s => s))) return; gaps = n; if (app.Set.barLow && IsVisible && !drag && !pull) Place(); })));
+    if (asking || !app.Set.barAuto || !(IsVisible || tucked) || full) return; asking = true; looked = Ui.Now(); bool low = app.Set.barLow; int wide = Wide; double k = Dpi; var l = low ? null : Head.Over(wide, (int)(24 * k)); var was = strip; var key = low ? "" : Head.Key(l); if (!low) strip = key;
+    Task.Factory.StartNew(() => low ? Shelf.Gaps() : Head.Gaps(l, wide, k)).ContinueWith(r => Dispatcher.BeginInvoke(new Action(() => {
+      asking = false; var n = r.Result; if (!low && n != null) { if (known.Count > 40) known.Clear(); known[key] = n; } if (!low && app.Set.barAuto && !app.Set.barLow && Head.Key(Head.Over(wide, (int)(24 * k))) != key) { Scan(); return; } /* another program came to the front meanwhile */ if (!app.Set.barAuto || (!low && key != strip) || low != app.Set.barLow || (n == null && (low || was == strip)) || (n != null && gaps != null && n.Count == gaps.Count && n.Zip(gaps, (a, b) => a[0] == b[0] && a[1] == b[1]).All(s => s))) return; gaps = n; if ((IsVisible || tucked) && !drag && !pull) Place();
+    })));
   }
   // The taskbar or the screen got another size in Windows' settings: the row follows.
-  void Follow() { Watch(); if (!app.Set.barLow || drag || pull) return; Win.RECT t; Win.Taskbar(out t); var s = t.L + " " + t.T + " " + t.R + " " + t.B + " " + Dpi; if (s == bench) return; bench = s; Place(); }
+  void Follow() { if (app.Set.barLow || Ui.Now() - looked > 900) Watch(); if (!app.Set.barLow || drag || pull) return; Win.RECT t; Win.Taskbar(out t); var s = t.L + " " + t.T + " " + t.R + " " + t.B + " " + Dpi; if (s == bench) return; bench = s; Place(); }
   public Rect Spot { get { var g = all0; double y = app.Set.barLow ? -467 : g.ActualHeight + 7; return new Rect(g.PointToScreen(new Point(g.ActualWidth - 470, y)), g.PointToScreen(new Point(g.ActualWidth, y + 460))); } }     // where the list opens, on the screen
-  public void Open(bool on) { if (on) { Show(); Place(); } else { pop.IsOpen = optPop.IsOpen = false; keep.Stop(); Hide(); } }
+  public void Open(bool on) { slide.Stop(); tucked = false; last = Ui.Now(); edge.IsEnabled = on; if (on) { Show(); Place(); } else { pop.IsOpen = optPop.IsOpen = false; keep.Stop(); Hide(); } }
   // What the row shows only when there is room, most important first.
   readonly List<UIElement[]> more = new List<UIElement[]>(); UIElement hide;
   static StackPanel Item(StackPanel to, string icon, string text, string tip, string small = null) {
@@ -529,15 +629,15 @@ class Bar : Window {
     }
     more.Add(new[] { hide }); if (won != null) more.Add(new UIElement[] { won });
     if (pop.IsOpen) { notes.Fill(d); app.MarkRead(); }
-    if (IsVisible) Place(); Tick();
+    if (IsVisible || tucked) Place(); Tick();
   }
   public void Tick() {
     int u = app.Unread; badge.Visibility = u > 0 ? Visibility.Visible : Visibility.Collapsed; badgeText.Text = u > 99 ? "99+" : u.ToString(); lamp.ToolTip = app.Status() + " · refresh now"; dot.Fill = app.StatusColour();
     if (!app.Set.bar || Win.H(this) == IntPtr.Zero) return;
     var m = PresentationSource.FromVisual(this); if (m == null) return; var t = m.CompositionTarget.TransformToDevice;
-    bool full = Win.FullScreen((int)(SystemParameters.PrimaryScreenWidth * t.M11), (int)(SystemParameters.PrimaryScreenHeight * t.M22));
+    full = Win.FullScreen((int)(SystemParameters.PrimaryScreenWidth * t.M11), (int)(SystemParameters.PrimaryScreenHeight * t.M22));
     Follow(); if (full) { pop.IsOpen = optPop.IsOpen = false; app.CloseNames(); }
-    Visibility = full ? Visibility.Hidden : Visibility.Visible; if (!full && !pop.IsOpen && !optPop.IsOpen) Win.SetWindowPos(Win.H(this), new IntPtr(-1), 0, 0, 0, 0, 0x13);     // stay above, never take the keyboard
+    if (full) { slide.Stop(); Visibility = Visibility.Hidden; } else if (!tucked) Visibility = Visibility.Visible; if (!full && !tucked && !pop.IsOpen && !optPop.IsOpen) Win.SetWindowPos(Win.H(this), new IntPtr(-1), 0, 0, 0, 0, 0x13);     // stay above, never take the keyboard
   }
 }
 
@@ -577,6 +677,10 @@ class Names : Window {
     if (cur == null) { if (!making) Begin(); } else if (cur.ok && !Held && Ui.Now() >= hold && Ui.Now() - born > (unread ? 5000 : 60000)) Fresh();     // pressing again and again does not ask Instagram again and again
     if (!bare && cur != null) Focus2();
   }
+  // Something new arrived while the panel is open: a fresh copy is loaded at once and swapped in. Never by the clock: only for a real new notification, at most every 20 seconds and only while somebody uses this PC.
+  bool due; double news, asked; int missed;
+  public void News(double ts) { if (open && ts > news) { news = ts; due = true; missed = 0; Auto(); } }
+  public void Auto() { if (!due || !open || cur == null || !cur.ok || next != null || making || Held || Ui.Now() < hold || Ui.Now() - asked < 20000 || Win.Idle() > 120000) return; Fresh(); }
   // Closed for the eye only: the page stays, asleep. A page that is still loading finishes outside the screen.
   public void Park() {
     if (!open) return; open = false; outside.Watch(false); if (redo) { Redo(); return; }
@@ -627,13 +731,13 @@ class Names : Window {
   }
   // A fresh copy loads unseen while the kept one is on screen.
   async void Fresh() {
-    if (next != null || making || env == null) return; int me = run; making = true;
+    if (next != null || making || env == null) return; int me = run; making = true; due = false; asked = Ui.Now();
     try { var v = await Make(me); if (v == null) return; making = false; next = v; Fit(); Ctl(v).CoreWebView2.Navigate(Url); watch.Start(); }
     catch (Exception x) { if (gone || me != run) return; making = false; App.Log(x); Stale(0); }
   }
   // The fresh copy did not come: the kept one stays. After a refusal Instagram is left alone for 10 minutes.
-  void Stale(int code) { End(ref next); hold = Ui.Now() + 15000; if (code >= 400) refused = Ui.Now() + 600000; if (code >= 400) App.Log(new Exception("Instagram answered " + code)); if (!open) Rest(); app.Recheck(); }
-  void Swap() { var old = cur; cur = next; next = null; born = Ui.Now(); Fit(); End(ref old); if (SignIn(cur.at)) { cur.ok = false; if (open) Moved(cur, cur.at); else Discard(); return; } if (!open) Rest(); }
+  void Stale(int code) { End(ref next); hold = Ui.Now() + 15000; if (code >= 400) refused = Ui.Now() + 600000; if (code >= 400) App.Log(new Exception("Instagram answered " + code)); if (!open) Rest(); else if (missed++ < 2) due = true; app.Recheck(); }
+  void Swap() { var old = cur; cur = next; next = null; born = Ui.Now(); Fit(); End(ref old); if (SignIn(cur.at)) { cur.ok = false; if (open) Moved(cur, cur.at); else Discard(); return; } if (!open) Rest(); else if (!due) app.MarkRead(); }
   // Windows can be told to ask an office server which proxy to use. Away from the office that server never answers and the browser waits 21 s before it connects directly by itself.
   // So: server silent = connect directly at once; server there = everything stays as the office set it.
   public static bool? ProxyGone() {
@@ -759,11 +863,12 @@ class App : Application {
     Picture = Art("widget.ico"); Tray(); seen = Ui.Now();
     card = new Card(this); bar = new Bar(this); Mode(Set.bar);
     tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-    tick.Tick += (s, x) => { double now = Ui.Now(); if (now - seen > 20000) { CloseNames(); Later(15, Recheck); if (D.error != "limit") next = Math.Min(next, now + 3000); } seen = now;     // the PC slept: the panel closes, its page stays ready
+    tick.Tick += (s, x) => { if (names != null) names.Auto(); double now = Ui.Now(); if (now - seen > 20000) { CloseNames(); Later(15, Recheck); if (D.error != "limit") next = Math.Min(next, now + 3000); } seen = now;     // the PC slept: the panel closes, its page stays ready
       if (!away) { if (Set.bar) bar.Tick(); else card.Tick(); Sense(); } if (!busy && !locked && now >= next + (away ? 285000 : 0)) Refresh(false); };     // hidden: every 5 minutes is enough
     tick.Start(); if (!Private && Token() == null) Dispatcher.BeginInvoke(new Action(Login), DispatcherPriority.Background); else Refresh(false); Later(2, Preload);
   }
   public void Glass(int v) { Set.glass = Math.Max(1, Math.Min(100, v)); Ui.Film.Color = Color.FromArgb((byte)Math.Max(3, Math.Round(Set.glass * 2.55)), 0xE9, 0xEE, 0xE9); }     // never fully 0: Windows would let clicks fall through
+  public void Auto() { if (Set.bar && !away) bar.Auto(); }
   public void Refit() { if (Set.bar && !away) bar.Place(); }
   // Dark or light letters, once a second from what the glass looks like now.
   bool sensing; void Sense() {
@@ -771,6 +876,7 @@ class App : Application {
     Task.Factory.StartNew(() => { try { return Eye.Look(h); } catch { return -1; } }).ContinueWith(r => Dispatcher.BeginInvoke(new Action(() => { sensing = false; if (r.Result >= 0) Ui.Tone(r.Result); })));
   }
   Names names;
+  public bool NamesOpen { get { return names != null && names.Opened; } }
   public bool CloseNames() { if (names == null || !names.Opened) return false; names.Park(); return true; }
   public bool OpenNames(FrameworkElement bell, bool asked) {     // Instagram's own notifications page: from the row in the list, and straight from the bell once he has signed in there
     if (!Names.Ready || (!asked && !Set.names)) return false;
@@ -805,6 +911,7 @@ class App : Application {
   void Take(Data d, string o) {
     helperFailed = false; if (d.acct != D.acct) Index = 0; D = d; next = Ui.Now() + Math.Max(10, d.wait) * 1000;
     if (d.error == "") try { File.WriteAllText(Path.Combine(Root, "data", "last.json"), o); } catch (Exception x) { Log(x); }
+    if (names != null && names.Opened && Unread > 0) names.News(D.notes.Max(n => n.ts));
     if (away) return; if (Set.bar) bar.Fill(); else card.Fill();
   }
   void FromState() {                                      // last real numbers, shown with their age until the first refresh lands
@@ -817,7 +924,7 @@ class App : Application {
   System.Windows.Forms.NotifyIcon tray; bool away; double seen; public bool Quitting { get { return quitting; } } public ImageSource Picture;
   void Tray() {
     var m = new System.Windows.Forms.ContextMenuStrip(); m.Items.Add("Show", null, (s, e) => Front()); m.Items.Add("Hide", null, (s, e) => Away()); m.Items.Add(new System.Windows.Forms.ToolStripSeparator()); m.Items.Add("Exit", null, (s, e) => Quit());
-    m.Opening += (s, e) => { m.Items[0].Enabled = away || !Set.bar; m.Items[1].Enabled = !away; };
+    m.Opening += (s, e) => { m.Items[0].Enabled = away || !Set.bar || bar.Tucked; m.Items[1].Enabled = !away; };
     tray = new System.Windows.Forms.NotifyIcon { Icon = new System.Drawing.Icon(ArtFile("widget.ico"), System.Windows.Forms.SystemInformation.SmallIconSize), Text = Name, ContextMenuStrip = m, Visible = true };
     tray.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) Front(); };
   }
@@ -827,7 +934,7 @@ class App : Application {
     away = false; CloseNames(); Set.bar = toBar; Save();
     if (toBar) { card.ShowNotes(false); card.Hide(); bar.Fill(); bar.Open(true); bar.Tick(); } else { bar.Open(false); card.Fill(); card.Show(); Dispatcher.BeginInvoke(new Action(() => { card.TopRight(); card.Activate(); }), DispatcherPriority.Background); }
   }
-  void Front() { Back(); if (Set.bar) return; card.WindowState = WindowState.Normal; card.Show(); bool t = card.Topmost; card.Topmost = true; card.Topmost = t; card.Activate(); }
+  void Front() { Back(); if (Set.bar) { bar.Reveal(); return; } card.WindowState = WindowState.Normal; card.Show(); bool t = card.Topmost; card.Topmost = true; card.Topmost = t; card.Activate(); }
   bool quitting; public void Quit() { if (quitting) return; quitting = true; if (tray != null) { tray.Visible = false; tray.Dispose(); } if (names != null) names.Discard(); Tidy(); Save(); Dispatcher.BeginInvoke(new Action(() => Shutdown())); }
   public double ReadTo { get { return Math.Max(Set.read, D.baseline); } }
   public int Unread { get { return D.notes.Count(n => n.ts > ReadTo); } }

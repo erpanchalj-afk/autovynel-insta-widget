@@ -114,12 +114,17 @@ async function main() {
   const firstRun = !st.ok;
 
   if (Number.isFinite(a.followers_count)) {
-    // Instagram's servers sometimes flip between two counts: only a rise above the last peak is a new follower. The peak drops after 30 minutes below it.
-    const f = a.followers_count; st.peak ??= st.followers ?? f;
-    if (f > st.peak) { note("follow", "acct", f - st.peak, ""); st.peak = f; st.low = 0; }
-    else if (f === st.peak) st.low = 0;
-    else { st.low ||= now; if (now - st.low > 30 * MIN) { st.peak = f; st.low = 0; } }
-    st.followers = st.peak;                                  // the newest count wins: the older answers of a slow Instagram server are not shown
+    // For a minute or more after a change Instagram's servers disagree and the answers flip between two counts. A count above the peak shows at once and is a new follower.
+    // Any other change shows when 4 of the last 5 answers are on the same side of the shown count (about a minute; the most common of them, the newest if equal), or at once after a pause. The peak stays 30 minutes after a drop, so a flip back up is no new follower.
+    const f = a.followers_count; st.followers ??= f; st.peak ??= st.followers;
+    if (st.low && now - st.low > 30 * MIN) { st.peak = st.followers; st.low = 0; }
+    st.raw = [...(st.raw || []), f].slice(-5);
+    if (f > st.peak) { note("follow", "acct", f - st.peak, ""); st.followers = st.peak = f; st.low = 0; st.raw = []; }
+    else {
+      const side = [st.raw.filter((x) => x < st.followers), st.raw.filter((x) => x > st.followers)].find((l) => l.length >= 4) || [], times = (x) => side.filter((y) => y === x).length;
+      const v = now - (st.ok || 0) > 10 * MIN ? f : side.length ? side.reduce((b, x) => (times(x) >= times(b) ? x : b)) : st.followers;
+      if (v !== st.followers) { st.followers = v; st.low = v < st.peak ? now : 0; st.raw = []; }
+    }
     if (!st.samples.length || now - st.samples.at(-1).t >= 10 * MIN) st.samples.push({ t: now, f: st.followers });
     st.samples = st.samples.filter((s) => now - s.t < 5 * 86400000);
   }
